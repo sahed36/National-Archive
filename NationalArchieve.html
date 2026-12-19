@@ -1,0 +1,328 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>National Archive — Personal Cultural Record</title>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Playfair+Display:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg:#f5f2eb; --paper:#fffdf8; --ink:#28291f;
+  --muted:#77776b; --green:#536b53; --line:#e6e1d6;
+  --gold:#b18a50;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:'DM Sans',sans-serif}
+header{padding:24px 6%;background:var(--paper);border-bottom:1px solid var(--line)}
+.brand{font-family:'Playfair Display',serif;font-size:30px;font-weight:700}
+.tagline{color:var(--muted);font-size:12px;letter-spacing:2px;text-transform:uppercase;margin-top:4px}
+nav{display:flex;gap:12px;margin-top:22px;flex-wrap:wrap}
+nav button,.subnav button{border:0;background:transparent;padding:10px 16px;cursor:pointer;color:var(--muted);font:inherit;border-radius:5px}
+nav button.active,.subnav button.active{background:var(--green);color:white}
+main{max-width:1200px;margin:35px auto;padding:0 24px}
+.heading{display:flex;justify-content:space-between;align-items:center;gap:15px;flex-wrap:wrap}
+h1,h2,h3{font-family:'Playfair Display',serif}
+h1{font-size:34px;margin:0}
+.subtitle{color:var(--muted);margin-top:8px}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:15px;margin:28px 0}
+.stat,.panel,.record{background:var(--paper);border:1px solid var(--line);border-radius:8px}
+.stat{padding:20px}
+.stat strong{font-family:'Playfair Display',serif;font-size:30px;display:block}
+.stat span{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:1px}
+.subnav{display:flex;gap:8px;flex-wrap:wrap;margin:25px 0;border-bottom:1px solid var(--line);padding-bottom:15px}
+.toolbar{display:flex;gap:10px;flex-wrap:wrap;margin:20px 0}
+input,select,textarea{font:inherit;padding:11px 13px;border:1px solid var(--line);background:white;border-radius:5px;color:var(--ink)}
+.toolbar input{flex:1;min-width:180px}
+button.primary{background:var(--green);color:white;border:0;border-radius:5px;padding:12px 18px;cursor:pointer;font:inherit}
+button.secondary{background:#eee9df;color:var(--ink);border:0;border-radius:5px;padding:10px 14px;cursor:pointer}
+.records{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
+.record{padding:20px}
+.record h3{font-size:20px;margin:0 0 8px}
+.meta{font-size:13px;color:var(--muted);line-height:1.8}
+.rating{color:var(--gold);letter-spacing:2px;margin:12px 0}
+.review{font-size:14px;line-height:1.6;margin:10px 0;color:#55564c}
+.actions{display:flex;gap:8px;margin-top:15px}
+.actions button{font-size:12px}
+.empty{padding:45px;text-align:center;color:var(--muted);background:var(--paper);border:1px dashed var(--line);border-radius:8px;grid-column:1/-1}
+.modal-bg{position:fixed;inset:0;background:#0008;display:none;align-items:center;justify-content:center;padding:15px;z-index:5}
+.modal{background:var(--paper);padding:25px;border-radius:8px;width:100%;max-width:540px;max-height:90vh;overflow:auto}
+.modal h2{margin-top:0}
+.form-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.form-grid input,.form-grid select,.form-grid textarea{width:100%}
+.form-grid .full{grid-column:1/-1}
+label{font-size:12px;color:var(--muted);display:block;margin-bottom:5px}
+.form-actions{display:flex;justify-content:flex-end;gap:10px;margin-top:18px}
+@media(max-width:800px){.records{grid-template-columns:repeat(2,1fr)}.stats{grid-template-columns:repeat(2,1fr)}}
+@media(max-width:550px){.records{grid-template-columns:1fr}.form-grid{grid-template-columns:1fr}.form-grid .full{grid-column:auto}h1{font-size:28px}}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">National Archive</div>
+  <div class="tagline">Your personal cultural record</div>
+  <nav>
+    <button class="active" data-section="books">Books</button>
+    <button data-section="screen">Movies &amp; Series</button>
+  </nav>
+</header>
+
+<main>
+  <div class="heading">
+    <div>
+      <h1 id="pageTitle">Books</h1>
+      <div class="subtitle" id="pageSubtitle">A personal record of the books you read and discover.</div>
+    </div>
+    <button class="primary" id="addBtn">+ Add New Record</button>
+  </div>
+
+  <section class="stats">
+    <div class="stat"><strong id="total">0</strong><span>Total records</span></div>
+    <div class="stat"><strong id="completed">0</strong><span>Completed</span></div>
+    <div class="stat"><strong id="planned">0</strong><span>Want to explore</span></div>
+    <div class="stat"><strong id="shortlisted">0</strong><span>Shortlisted</span></div>
+  </section>
+
+  <div class="subnav" id="subnav"></div>
+
+  <div class="toolbar">
+    <input id="search" placeholder="Search titles, authors, directors...">
+    <select id="countryFilter"><option value="">All countries</option></select>
+    <select id="languageFilter"><option value="">All languages</option></select>
+    <select id="sort">
+      <option value="newest">Newest first</option>
+      <option value="oldest">Oldest first</option>
+      <option value="title">Title A–Z</option>
+      <option value="rating">Highest rated</option>
+    </select>
+  </div>
+
+  <section class="records" id="records"></section>
+</main>
+
+<div class="modal-bg" id="modalBg">
+  <div class="modal">
+    <h2 id="modalTitle">Add a record</h2>
+    <form id="recordForm">
+      <div class="form-grid">
+        <div class="full"><label>Title *</label><input id="title" required></div>
+        <div><label id="creatorLabel">Author</label><input id="creator"></div>
+        <div><label>Country</label><input id="country"></div>
+        <div><label>Language</label><input id="language"></div>
+        <div><label id="dateLabel">Date read</label><input id="date" type="date"></div>
+        <div><label>Rating (1–5)</label>
+          <select id="rating">
+            <option value="0">Not rated</option>
+            <option value="1">★ 1</option><option value="2">★★ 2</option>
+            <option value="3">★★★ 3</option><option value="4">★★★★ 4</option>
+            <option value="5">★★★★★ 5</option>
+          </select>
+        </div>
+        <div><label>Category</label><select id="category"></select></div>
+        <div class="full"><label>Personal review / comments</label><textarea id="review" rows="4"></textarea></div>
+      </div>
+      <div class="form-actions">
+        <button type="button" class="secondary" id="cancelBtn">Cancel</button>
+        <button class="primary" type="submit">Save Record</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<script>
+const storageKey = "nationalArchiveRecords";
+let records = JSON.parse(localStorage.getItem(storageKey) || "[]");
+let section = "books";
+let category = "Completed";
+let editingId = null;
+
+const bookTabs = ["Completed","Want to Read","Shortlist"];
+const screenTabs = ["Movies","Dramas","Series"];
+const statusTabs = ["Completed","Want to Watch","Shortlist"];
+
+function save(){localStorage.setItem(storageKey,JSON.stringify(records))}
+function isBook(){return section==="books"}
+function currentType(){return isBook()?"Book":category}
+function currentStatus(){return isBook()?category:category}
+function getCategoryOptions(){
+  return isBook()?bookTabs:statusTabs;
+}
+function updateNavigation(){
+  document.querySelectorAll("nav button").forEach(b=>{
+    b.classList.toggle("active",b.dataset.section===section);
+  });
+  const nav=document.getElementById("subnav");
+  nav.innerHTML="";
+  const tabs=isBook()?bookTabs:screenTabs;
+  if(!tabs.includes(category))category=tabs[0];
+  tabs.forEach(t=>{
+    const b=document.createElement("button");
+    b.textContent=t;b.className=t===category?"active":"";
+    b.onclick=()=>{
+      category=t;
+      updateNavigation();
+      render();
+    };
+    nav.appendChild(b);
+  });
+  if(!isBook()){
+    const status=document.createElement("span");
+    status.style.marginLeft="auto";
+    status.style.color="var(--muted)";
+    status.style.fontSize="12px";
+    status.style.alignSelf="center";
+    status.textContent="Choose a category to view its records";
+    nav.appendChild(status);
+  }
+  document.getElementById("pageTitle").textContent=isBook()?"Books":"Movies & Series";
+  document.getElementById("pageSubtitle").textContent=isBook()
+    ?"A personal record of the books you read and discover."
+    :"Your personal collection of movies, dramas and series.";
+  document.getElementById("creatorLabel").textContent=isBook()?"Author":"Director / Creator";
+  document.getElementById("dateLabel").textContent=isBook()?"Date read":"Date watched";
+}
+
+function belongsToView(r){
+  if(isBook())return r.type==="Book" && r.status===category;
+  return r.type===category && r.status===categoryStatus;
+}
+let categoryStatus="Completed";
+function getVisibleRecords(){
+  let list=records.filter(r=>{
+    if(isBook())return r.type==="Book" && r.status===category;
+    return r.type===category && r.status===categoryStatus;
+  });
+  const q=document.getElementById("search").value.toLowerCase();
+  const country=document.getElementById("countryFilter").value;
+  const language=document.getElementById("languageFilter").value;
+  list=list.filter(r=>
+    [r.title,r.creator,r.country,r.language,r.review].join(" ").toLowerCase().includes(q) &&
+    (!country||r.country===country) &&
+    (!language||r.language===language)
+  );
+  const sort=document.getElementById("sort").value;
+  list.sort((a,b)=>{
+    if(sort==="title")return a.title.localeCompare(b.title);
+    if(sort==="rating")return b.rating-a.rating;
+    if(sort==="oldest")return (a.date||"").localeCompare(b.date||"");
+    return (b.date||"").localeCompare(a.date||"");
+  });
+  return list;
+}
+
+function updateFilters(){
+  const country=document.getElementById("countryFilter");
+  const language=document.getElementById("languageFilter");
+  const oldC=country.value,oldL=language.value;
+  const countries=[...new Set(records.map(r=>r.country).filter(Boolean))].sort();
+  const languages=[...new Set(records.map(r=>r.language).filter(Boolean))].sort();
+  country.innerHTML='<option value="">All countries</option>'+countries.map(x=>`<option>${escapeHtml(x)}</option>`).join("");
+  language.innerHTML='<option value="">All languages</option>'+languages.map(x=>`<option>${escapeHtml(x)}</option>`).join("");
+  country.value=oldC;language.value=oldL;
+}
+function escapeHtml(s){
+  return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+}
+function render(){
+  updateNavigation();
+  updateFilters();
+  const visible=getVisibleRecords();
+  const container=document.getElementById("records");
+  container.innerHTML="";
+  if(!visible.length){
+    container.innerHTML='<div class="empty">No records found here yet.<br><br>Add your first record to start building your archive.</div>';
+  }
+  visible.forEach(r=>{
+    const card=document.createElement("article");
+    card.className="record";
+    card.innerHTML=`
+      <h3>${escapeHtml(r.title)}</h3>
+      <div class="meta">${escapeHtml(r.creator||"Unknown creator")}<br>
+      ${escapeHtml(r.country||"Country not specified")} · ${escapeHtml(r.language||"Language not specified")}<br>
+      ${r.date?escapeHtml(r.date):"Date not specified"} · ${escapeHtml(r.status)}</div>
+      <div class="rating">${r.rating?"★".repeat(r.rating)+"☆".repeat(5-r.rating):"Not rated"}</div>
+      <div class="review">${escapeHtml(r.review||"No personal comments added.")}</div>
+      <div class="actions">
+        <button class="secondary" data-edit="${r.id}">Edit</button>
+        <button class="secondary" data-delete="${r.id}">Delete</button>
+      </div>`;
+    container.appendChild(card);
+  });
+  container.querySelectorAll("[data-edit]").forEach(b=>b.onclick=()=>openEdit(b.dataset.edit));
+  container.querySelectorAll("[data-delete]").forEach(b=>b.onclick=()=>removeRecord(b.dataset.delete));
+  const base=records.filter(r=>isBook()?r.type==="Book":r.type!=="Book");
+  document.getElementById("total").textContent=base.length;
+  document.getElementById("completed").textContent=base.filter(r=>r.status==="Completed").length;
+  document.getElementById("planned").textContent=base.filter(r=>r.status==="Want to Read"||r.status==="Want to Watch").length;
+  document.getElementById("shortlisted").textContent=base.filter(r=>r.status==="Shortlist").length;
+}
+function openModal(){
+  editingId=null;
+  document.getElementById("recordForm").reset();
+  document.getElementById("modalTitle").textContent="Add a record";
+  const cat=document.getElementById("category");
+  cat.innerHTML=getCategoryOptions().map(x=>`<option>${x}</option>`).join("");
+  cat.value=category;
+  document.getElementById("modalBg").style.display="flex";
+}
+function openEdit(id){
+  const r=records.find(x=>x.id===id);
+  if(!r)return;
+  editingId=id;
+  document.getElementById("modalTitle").textContent="Edit record";
+  ["title","creator","country","language","date","rating","review"].forEach(k=>{
+    document.getElementById(k).value=r[k]??(k==="rating"?0:"");
+  });
+  const cat=document.getElementById("category");
+  cat.innerHTML=(r.type==="Book"?bookTabs:statusTabs).map(x=>`<option>${x}</option>`).join("");
+  cat.value=r.status;
+  document.getElementById("modalBg").style.display="flex";
+}
+function closeModal(){document.getElementById("modalBg").style.display="none"}
+function removeRecord(id){
+  if(confirm("Delete this record permanently?")){
+    records=records.filter(r=>r.id!==id);save();render();
+  }
+}
+document.getElementById("addBtn").onclick=openModal;
+document.getElementById("cancelBtn").onclick=closeModal;
+document.getElementById("modalBg").onclick=e=>{if(e.target.id==="modalBg")closeModal()};
+document.getElementById("recordForm").onsubmit=e=>{
+  e.preventDefault();
+  const item={
+    id:editingId||String(Date.now()),
+    type:isBook()?"Book":category,
+    title:document.getElementById("title").value.trim(),
+    creator:document.getElementById("creator").value.trim(),
+    country:document.getElementById("country").value.trim(),
+    language:document.getElementById("language").value.trim(),
+    date:document.getElementById("date").value,
+    rating:Number(document.getElementById("rating").value),
+    status:document.getElementById("category").value,
+    review:document.getElementById("review").value.trim()
+  };
+  if(editingId)records=records.map(r=>r.id===editingId?item:r);
+  else records.push(item);
+  save();closeModal();render();
+};
+document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>{
+  section=b.dataset.section;
+  category=section==="books"?"Completed":"Movies";
+  categoryStatus="Completed";
+  render();
+});
+document.getElementById("search").oninput=render;
+document.getElementById("countryFilter").onchange=render;
+document.getElementById("languageFilter").onchange=render;
+document.getElementById("sort").onchange=render;
+
+// Movies, Dramas and Series have their own status tabs.
+document.getElementById("subnav").addEventListener("click",e=>{
+  if(!isBook() && screenTabs.includes(category)){
+    categoryStatus="Completed";
+  }
+});
+render();
+</script>
+</body>
+</html>
