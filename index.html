@@ -56,6 +56,22 @@ label{font-size:12px;color:var(--muted);display:block;margin-bottom:5px}
 @media(max-width:800px){.records{grid-template-columns:repeat(2,1fr)}.stats{grid-template-columns:repeat(2,1fr)}}
 @media(max-width:550px){.records{grid-template-columns:1fr}.form-grid{grid-template-columns:1fr}.form-grid .full{grid-column:auto}h1{font-size:28px}}
 </style>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+#authScreen{min-height:75vh;display:flex;align-items:center;justify-content:center;padding:30px 18px}
+.auth-card{width:100%;max-width:430px;background:var(--paper);border:1px solid var(--line);border-radius:10px;padding:30px}
+.auth-card h1{font-size:29px;margin:0 0 8px}
+.auth-card p{color:var(--muted);line-height:1.6;font-size:14px}
+.auth-card label{margin:16px 0 6px}
+.auth-card input{width:100%}
+.auth-card button{width:100%;margin-top:18px}
+.auth-error{color:#a33;font-size:13px;margin-top:12px;white-space:pre-wrap}
+.auth-note{font-size:12px!important}
+#appShell{display:none}
+.account-bar{display:flex;justify-content:flex-end;align-items:center;gap:12px;margin-top:12px;color:var(--muted);font-size:13px;flex-wrap:wrap}
+#syncStatus{font-size:12px;color:var(--muted);margin:10px 0}
+@media(max-width:550px){.auth-card{padding:22px}}
+</style>
 </head>
 <body>
 <header>
@@ -67,6 +83,27 @@ label{font-size:12px;color:var(--muted);display:block;margin-bottom:5px}
   </nav>
 </header>
 
+<section id="authScreen">
+  <div class="auth-card">
+    <h1>Welcome back</h1>
+    <p>Sign in to access your personal National Archive. Your records are stored securely in your account and sync across your devices.</p>
+    <form id="loginForm">
+      <label for="loginEmail">Email address</label>
+      <input id="loginEmail" type="email" autocomplete="username" required>
+      <label for="loginPassword">Password</label>
+      <input id="loginPassword" type="password" autocomplete="current-password" required>
+      <button class="primary" id="loginBtn" type="submit">Sign in</button>
+      <div id="authError" class="auth-error" role="alert"></div>
+    </form>
+    <p class="auth-note">This archive is configured for your existing account. Public sign-up is not offered on this page.</p>
+  </div>
+</section>
+<div id="appShell">
+<div class="account-bar">
+  <span id="signedInAs"></span>
+  <button class="secondary" id="logoutBtn" type="button">Sign out</button>
+</div>
+<div id="syncStatus">Connecting to your archive…</div>
 <main>
   <div class="heading">
     <div>
@@ -99,6 +136,7 @@ label{font-size:12px;color:var(--muted);display:block;margin-bottom:5px}
 
   <section class="records" id="records"></section>
 </main>
+</div>
 
 <div class="modal-bg" id="modalBg">
   <div class="modal">
@@ -130,199 +168,389 @@ label{font-size:12px;color:var(--muted);display:block;margin-bottom:5px}
 </div>
 
 <script>
+const SUPABASE_URL = "https://qboubdmlqwkftabqpbsx.supabase.co";
+const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_mchq9wIvlxkYwzFCu_r48g_z_vIU39_";
+const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
+
 const storageKey = "nationalArchiveRecords";
-let records = JSON.parse(localStorage.getItem(storageKey) || "[]");
+const migrationKey = "nationalArchiveSupabaseMigrationV1";
+let records = [];
+let currentUser = null;
 let section = "books";
 let category = "Completed";
+let categoryStatus = "Completed";
 let editingId = null;
+let loading = false;
 
-const bookTabs = ["Completed","Want to Read","Shortlist"];
-const screenTabs = ["Movies","Dramas","Series"];
-const statusTabs = ["Completed","Want to Watch","Shortlist"];
+const bookTabs = ["Completed", "Want to Read", "Shortlist"];
+const screenTabs = ["Movies", "Dramas", "Series"];
+const statusTabs = ["Completed", "Want to Watch", "Shortlist"];
 
-function save(){localStorage.setItem(storageKey,JSON.stringify(records))}
-function isBook(){return section==="books"}
-function currentType(){return isBook()?"Book":category}
-function currentStatus(){return isBook()?category:category}
-function getCategoryOptions(){
-  return isBook()?bookTabs:statusTabs;
+function setStatus(message, isError=false) {
+  const el = document.getElementById("syncStatus");
+  el.textContent = message;
+  el.style.color = isError ? "#a33" : "var(--muted)";
 }
-function updateNavigation(){
-  document.querySelectorAll("nav button").forEach(b=>{
-    b.classList.toggle("active",b.dataset.section===section);
-  });
-  const nav=document.getElementById("subnav");
-  nav.innerHTML="";
-  const tabs=isBook()?bookTabs:screenTabs;
-  if(!tabs.includes(category))category=tabs[0];
-  tabs.forEach(t=>{
-    const b=document.createElement("button");
-    b.textContent=t;b.className=t===category?"active":"";
-    b.onclick=()=>{
-      category=t;
-      updateNavigation();
-      render();
-    };
-    nav.appendChild(b);
-  });
-  if(!isBook()){
-    const status=document.createElement("span");
-    status.style.marginLeft="auto";
-    status.style.color="var(--muted)";
-    status.style.fontSize="12px";
-    status.style.alignSelf="center";
-    status.textContent="Choose a category to view its records";
-    nav.appendChild(status);
+function setAuthError(message) {
+  document.getElementById("authError").textContent = message || "";
+}
+function isBook() { return section === "books"; }
+function currentMediaType() {
+  if (isBook()) return "book";
+  return category.toLowerCase().replace(/s$/, "");
+}
+function toDbStatus(status) {
+  return ({
+    "Completed":"completed",
+    "Want to Read":"want_to_read",
+    "Want to Watch":"want_to_watch",
+    "Shortlist":"shortlist"
+  })[status] || "completed";
+}
+function fromDbStatus(status) {
+  return ({
+    "completed":"Completed",
+    "want_to_read":"Want to Read",
+    "want_to_watch":"Want to Watch",
+    "shortlist":"Shortlist"
+  })[status] || "Completed";
+}
+function fromDb(row) {
+  return {
+    id: row.id,
+    type: row.media_type === "book" ? "Book" :
+      row.media_type === "movie" ? "Movies" :
+      row.media_type === "drama" ? "Dramas" : "Series",
+    title: row.title || "",
+    creator: row.creator || "",
+    country: row.country || "",
+    language: row.language || "",
+    date: row.activity_date || "",
+    rating: Number(row.rating || 0),
+    status: fromDbStatus(row.status),
+    review: row.review || ""
+  };
+}
+function toDb(item) {
+  const media = item.type === "Book" ? "book" :
+    item.type === "Movies" ? "movie" :
+    item.type === "Dramas" ? "drama" : "series";
+  return {
+    user_id: currentUser.id,
+    media_type: media,
+    title: item.title,
+    creator: item.creator || null,
+    country: item.country || null,
+    language: item.language || null,
+    activity_date: item.date || null,
+    rating: Number(item.rating || 0),
+    status: toDbStatus(item.status),
+    review: item.review || null
+  };
+}
+function escapeHtml(s) {
+  return String(s ?? "").replace(/[&<>"']/g, c => ({
+    "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;"
+  })[c]);
+}
+async function loadRecords() {
+  setStatus("Loading your records…");
+  const { data, error } = await supabaseClient
+    .from("archive_items")
+    .select("*")
+    .order("created_at", { ascending: false });
+  if (error) throw error;
+  records = (data || []).map(fromDb);
+  render();
+  setStatus("All changes are saved to your cloud archive.");
+}
+async function migrateLocalRecords() {
+  if (localStorage.getItem(migrationKey) === "done") return;
+  let oldRecords = [];
+  try { oldRecords = JSON.parse(localStorage.getItem(storageKey) || "[]"); }
+  catch (_) { oldRecords = []; }
+  if (!Array.isArray(oldRecords) || oldRecords.length === 0) {
+    localStorage.setItem(migrationKey, "done");
+    return;
   }
-  document.getElementById("pageTitle").textContent=isBook()?"Books":"Movies & Series";
-  document.getElementById("pageSubtitle").textContent=isBook()
-    ?"A personal record of the books you read and discover."
-    :"Your personal collection of movies, dramas and series.";
-  document.getElementById("creatorLabel").textContent=isBook()?"Author":"Director / Creator";
-  document.getElementById("dateLabel").textContent=isBook()?"Date read":"Date watched";
-}
 
-function belongsToView(r){
-  if(isBook())return r.type==="Book" && r.status===category;
-  return r.type===category && r.status===categoryStatus;
-}
-let categoryStatus="Completed";
-function getVisibleRecords(){
-  let list=records.filter(r=>{
-    if(isBook())return r.type==="Book" && r.status===category;
-    return r.type===category && r.status===categoryStatus;
+  const rows = oldRecords.filter(r => r && r.title).map(r => {
+    const oldType = String(r.type || "Book");
+    const type = oldType === "Book" ? "Book" :
+      oldType === "Movies" || oldType === "Movie" ? "Movies" :
+      oldType === "Dramas" || oldType === "Drama" ? "Dramas" : "Series";
+    let status = r.status || "Completed";
+    if (type === "Book" && status === "Want to Watch") status = "Want to Read";
+    if (type !== "Book" && status === "Want to Read") status = "Want to Watch";
+    return toDb({
+      type, title: String(r.title || "").trim(),
+      creator: r.creator || "", country: r.country || "",
+      language: r.language || "", date: r.date || "",
+      rating: r.rating || 0, status, review: r.review || ""
+    });
   });
-  const q=document.getElementById("search").value.toLowerCase();
-  const country=document.getElementById("countryFilter").value;
-  const language=document.getElementById("languageFilter").value;
-  list=list.filter(r=>
-    [r.title,r.creator,r.country,r.language,r.review].join(" ").toLowerCase().includes(q) &&
-    (!country||r.country===country) &&
-    (!language||r.language===language)
+
+  if (!rows.length) {
+    localStorage.setItem(migrationKey, "done");
+    return;
+  }
+  setStatus("Importing records saved in this browser…");
+  const { error } = await supabaseClient.from("archive_items").insert(rows);
+  if (error) {
+    setStatus("Your cloud archive loaded, but browser records could not be imported: " + error.message, true);
+    return;
+  }
+  localStorage.setItem(migrationKey, "done");
+  setStatus("Imported " + rows.length + " existing browser record(s) into your cloud archive.");
+}
+async function showApp(user) {
+  currentUser = user;
+  document.getElementById("authScreen").style.display = "none";
+  document.getElementById("appShell").style.display = "block";
+  document.getElementById("signedInAs").textContent = user.email || "Signed in";
+  try {
+    await loadRecords();
+    await migrateLocalRecords();
+    // Reload so newly migrated records are displayed too.
+    await loadRecords();
+  } catch (error) {
+    setStatus("Could not load the archive: " + error.message, true);
+  }
+}
+async function showLogin() {
+  currentUser = null;
+  records = [];
+  document.getElementById("appShell").style.display = "none";
+  document.getElementById("authScreen").style.display = "flex";
+}
+document.getElementById("loginForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  if (loading) return;
+  loading = true;
+  const btn = document.getElementById("loginBtn");
+  btn.disabled = true;
+  btn.textContent = "Signing in…";
+  setAuthError("");
+  const email = document.getElementById("loginEmail").value.trim();
+  const password = document.getElementById("loginPassword").value;
+  const { data, error } = await supabaseClient.auth.signInWithPassword({ email, password });
+  loading = false;
+  btn.disabled = false;
+  btn.textContent = "Sign in";
+  if (error) {
+    setAuthError(error.message);
+    return;
+  }
+  await showApp(data.user);
+});
+document.getElementById("logoutBtn").addEventListener("click", async () => {
+  const { error } = await supabaseClient.auth.signOut();
+  if (error) {
+    setStatus("Could not sign out: " + error.message, true);
+    return;
+  }
+  await showLogin();
+});
+function getCategoryOptions() { return isBook() ? bookTabs : statusTabs; }
+
+function updateNavigation() {
+  document.querySelectorAll("nav button").forEach(b => {
+    b.classList.toggle("active", b.dataset.section === section);
+  });
+  const nav = document.getElementById("subnav");
+  nav.innerHTML = "";
+  if (isBook()) {
+    if (!bookTabs.includes(category)) category = "Completed";
+    bookTabs.forEach(t => {
+      const b = document.createElement("button");
+      b.textContent = t; b.className = t === category ? "active" : "";
+      b.onclick = () => { category = t; render(); };
+      nav.appendChild(b);
+    });
+  } else {
+    if (!screenTabs.includes(category)) category = "Movies";
+    screenTabs.forEach(t => {
+      const b = document.createElement("button");
+      b.textContent = t; b.className = t === category ? "active" : "";
+      b.onclick = () => { category = t; render(); };
+      nav.appendChild(b);
+    });
+    statusTabs.forEach(t => {
+      const b = document.createElement("button");
+      b.textContent = t; b.className = t === categoryStatus ? "active" : "";
+      b.onclick = () => { categoryStatus = t; render(); };
+      nav.appendChild(b);
+    });
+  }
+  document.getElementById("pageTitle").textContent = isBook() ? "Books" : "Movies & Series";
+  document.getElementById("pageSubtitle").textContent = isBook()
+    ? "A personal record of the books you read and discover."
+    : "Your personal collection of movies, dramas and series.";
+  document.getElementById("creatorLabel").textContent = isBook() ? "Author" : "Director / Creator";
+  document.getElementById("dateLabel").textContent = isBook() ? "Date read" : "Date watched";
+}
+function belongsToView(r) {
+  if (isBook()) return r.type === "Book" && r.status === category;
+  return r.type === category && r.status === categoryStatus;
+}
+function getVisibleRecords() {
+  let list = records.filter(belongsToView);
+  const q = document.getElementById("search").value.toLowerCase();
+  const country = document.getElementById("countryFilter").value;
+  const language = document.getElementById("languageFilter").value;
+  list = list.filter(r =>
+    [r.title, r.creator, r.country, r.language, r.review].join(" ").toLowerCase().includes(q) &&
+    (!country || r.country === country) &&
+    (!language || r.language === language)
   );
-  const sort=document.getElementById("sort").value;
-  list.sort((a,b)=>{
-    if(sort==="title")return a.title.localeCompare(b.title);
-    if(sort==="rating")return b.rating-a.rating;
-    if(sort==="oldest")return (a.date||"").localeCompare(b.date||"");
-    return (b.date||"").localeCompare(a.date||"");
+  const sort = document.getElementById("sort").value;
+  list.sort((a,b) => {
+    if (sort === "title") return a.title.localeCompare(b.title);
+    if (sort === "rating") return b.rating - a.rating;
+    if (sort === "oldest") return (a.date || "").localeCompare(b.date || "");
+    return (b.date || "").localeCompare(a.date || "");
   });
   return list;
 }
-
-function updateFilters(){
-  const country=document.getElementById("countryFilter");
-  const language=document.getElementById("languageFilter");
-  const oldC=country.value,oldL=language.value;
-  const countries=[...new Set(records.map(r=>r.country).filter(Boolean))].sort();
-  const languages=[...new Set(records.map(r=>r.language).filter(Boolean))].sort();
-  country.innerHTML='<option value="">All countries</option>'+countries.map(x=>`<option>${escapeHtml(x)}</option>`).join("");
-  language.innerHTML='<option value="">All languages</option>'+languages.map(x=>`<option>${escapeHtml(x)}</option>`).join("");
-  country.value=oldC;language.value=oldL;
+function updateFilters() {
+  const country = document.getElementById("countryFilter");
+  const language = document.getElementById("languageFilter");
+  const oldC = country.value, oldL = language.value;
+  const countries = [...new Set(records.map(r => r.country).filter(Boolean))].sort();
+  const languages = [...new Set(records.map(r => r.language).filter(Boolean))].sort();
+  country.innerHTML = '<option value="">All countries</option>' + countries.map(x => `<option>${escapeHtml(x)}</option>`).join("");
+  language.innerHTML = '<option value="">All languages</option>' + languages.map(x => `<option>${escapeHtml(x)}</option>`).join("");
+  country.value = oldC; language.value = oldL;
 }
-function escapeHtml(s){
-  return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-}
-function render(){
+function render() {
   updateNavigation();
   updateFilters();
-  const visible=getVisibleRecords();
-  const container=document.getElementById("records");
-  container.innerHTML="";
-  if(!visible.length){
-    container.innerHTML='<div class="empty">No records found here yet.<br><br>Add your first record to start building your archive.</div>';
+  const visible = getVisibleRecords();
+  const container = document.getElementById("records");
+  container.innerHTML = "";
+  if (!visible.length) {
+    container.innerHTML = '<div class="empty">No records found here yet.<br><br>Add your first record to start building your archive.</div>';
   }
-  visible.forEach(r=>{
-    const card=document.createElement("article");
-    card.className="record";
-    card.innerHTML=`
+  visible.forEach(r => {
+    const card = document.createElement("article");
+    card.className = "record";
+    card.innerHTML = `
       <h3>${escapeHtml(r.title)}</h3>
-      <div class="meta">${escapeHtml(r.creator||"Unknown creator")}<br>
-      ${escapeHtml(r.country||"Country not specified")} · ${escapeHtml(r.language||"Language not specified")}<br>
-      ${r.date?escapeHtml(r.date):"Date not specified"} · ${escapeHtml(r.status)}</div>
-      <div class="rating">${r.rating?"★".repeat(r.rating)+"☆".repeat(5-r.rating):"Not rated"}</div>
-      <div class="review">${escapeHtml(r.review||"No personal comments added.")}</div>
+      <div class="meta">${escapeHtml(r.creator || "Unknown creator")}<br>
+      ${escapeHtml(r.country || "Country not specified")} · ${escapeHtml(r.language || "Language not specified")}<br>
+      ${r.date ? escapeHtml(r.date) : "Date not specified"} · ${escapeHtml(r.status)}</div>
+      <div class="rating">${r.rating ? "★".repeat(r.rating) + "☆".repeat(5-r.rating) : "Not rated"}</div>
+      <div class="review">${escapeHtml(r.review || "No personal comments added.")}</div>
       <div class="actions">
         <button class="secondary" data-edit="${r.id}">Edit</button>
         <button class="secondary" data-delete="${r.id}">Delete</button>
       </div>`;
     container.appendChild(card);
   });
-  container.querySelectorAll("[data-edit]").forEach(b=>b.onclick=()=>openEdit(b.dataset.edit));
-  container.querySelectorAll("[data-delete]").forEach(b=>b.onclick=()=>removeRecord(b.dataset.delete));
-  const base=records.filter(r=>isBook()?r.type==="Book":r.type!=="Book");
-  document.getElementById("total").textContent=base.length;
-  document.getElementById("completed").textContent=base.filter(r=>r.status==="Completed").length;
-  document.getElementById("planned").textContent=base.filter(r=>r.status==="Want to Read"||r.status==="Want to Watch").length;
-  document.getElementById("shortlisted").textContent=base.filter(r=>r.status==="Shortlist").length;
+  container.querySelectorAll("[data-edit]").forEach(b => b.onclick = () => openEdit(b.dataset.edit));
+  container.querySelectorAll("[data-delete]").forEach(b => b.onclick = () => removeRecord(b.dataset.delete));
+  const base = records.filter(r => isBook() ? r.type === "Book" : r.type !== "Book");
+  document.getElementById("total").textContent = base.length;
+  document.getElementById("completed").textContent = base.filter(r => r.status === "Completed").length;
+  document.getElementById("planned").textContent = base.filter(r => r.status === "Want to Read" || r.status === "Want to Watch").length;
+  document.getElementById("shortlisted").textContent = base.filter(r => r.status === "Shortlist").length;
 }
-function openModal(){
-  editingId=null;
+function openModal() {
+  editingId = null;
   document.getElementById("recordForm").reset();
-  document.getElementById("modalTitle").textContent="Add a record";
-  const cat=document.getElementById("category");
-  cat.innerHTML=getCategoryOptions().map(x=>`<option>${x}</option>`).join("");
-  cat.value=category;
-  document.getElementById("modalBg").style.display="flex";
+  document.getElementById("modalTitle").textContent = "Add a record";
+  const cat = document.getElementById("category");
+  cat.innerHTML = getCategoryOptions().map(x => `<option>${x}</option>`).join("");
+  cat.value = isBook() ? category : categoryStatus;
+  document.getElementById("modalBg").style.display = "flex";
 }
-function openEdit(id){
-  const r=records.find(x=>x.id===id);
-  if(!r)return;
-  editingId=id;
-  document.getElementById("modalTitle").textContent="Edit record";
-  ["title","creator","country","language","date","rating","review"].forEach(k=>{
-    document.getElementById(k).value=r[k]??(k==="rating"?0:"");
+function openEdit(id) {
+  const r = records.find(x => String(x.id) === String(id));
+  if (!r) return;
+  editingId = id;
+  document.getElementById("modalTitle").textContent = "Edit record";
+  ["title","creator","country","language","date","rating","review"].forEach(k => {
+    document.getElementById(k).value = r[k] ?? (k === "rating" ? 0 : "");
   });
-  const cat=document.getElementById("category");
-  cat.innerHTML=(r.type==="Book"?bookTabs:statusTabs).map(x=>`<option>${x}</option>`).join("");
-  cat.value=r.status;
-  document.getElementById("modalBg").style.display="flex";
+  const cat = document.getElementById("category");
+  cat.innerHTML = (r.type === "Book" ? bookTabs : statusTabs).map(x => `<option>${x}</option>`).join("");
+  cat.value = r.status;
+  document.getElementById("modalBg").style.display = "flex";
 }
-function closeModal(){document.getElementById("modalBg").style.display="none"}
-function removeRecord(id){
-  if(confirm("Delete this record permanently?")){
-    records=records.filter(r=>r.id!==id);save();render();
-  }
+function closeModal() { document.getElementById("modalBg").style.display = "none"; }
+
+async function removeRecord(id) {
+  if (!confirm("Delete this record permanently?")) return;
+  const { error } = await supabaseClient.from("archive_items").delete().eq("id", id);
+  if (error) { setStatus("Delete failed: " + error.message, true); return; }
+  records = records.filter(r => String(r.id) !== String(id));
+  render();
+  setStatus("Record deleted from your cloud archive.");
 }
-document.getElementById("addBtn").onclick=openModal;
-document.getElementById("cancelBtn").onclick=closeModal;
-document.getElementById("modalBg").onclick=e=>{if(e.target.id==="modalBg")closeModal()};
-document.getElementById("recordForm").onsubmit=e=>{
+document.getElementById("addBtn").onclick = openModal;
+document.getElementById("cancelBtn").onclick = closeModal;
+document.getElementById("modalBg").onclick = e => { if (e.target.id === "modalBg") closeModal(); };
+
+document.getElementById("recordForm").onsubmit = async e => {
   e.preventDefault();
-  const item={
-    id:editingId||String(Date.now()),
-    type:isBook()?"Book":category,
-    title:document.getElementById("title").value.trim(),
-    creator:document.getElementById("creator").value.trim(),
-    country:document.getElementById("country").value.trim(),
-    language:document.getElementById("language").value.trim(),
-    date:document.getElementById("date").value,
-    rating:Number(document.getElementById("rating").value),
-    status:document.getElementById("category").value,
-    review:document.getElementById("review").value.trim()
+  const type = isBook() ? "Book" : category;
+  const item = {
+    id: editingId,
+    type,
+    title: document.getElementById("title").value.trim(),
+    creator: document.getElementById("creator").value.trim(),
+    country: document.getElementById("country").value.trim(),
+    language: document.getElementById("language").value.trim(),
+    date: document.getElementById("date").value,
+    rating: Number(document.getElementById("rating").value),
+    status: document.getElementById("category").value,
+    review: document.getElementById("review").value.trim()
   };
-  if(editingId)records=records.map(r=>r.id===editingId?item:r);
-  else records.push(item);
-  save();closeModal();render();
+  if (!item.title) return;
+  const saveButton = document.querySelector('#recordForm button[type="submit"]');
+  saveButton.disabled = true;
+  saveButton.textContent = "Saving…";
+  let result;
+  if (editingId) {
+    result = await supabaseClient.from("archive_items").update(toDb(item)).eq("id", editingId).select().single();
+  } else {
+    result = await supabaseClient.from("archive_items").insert(toDb(item)).select().single();
+  }
+  saveButton.disabled = false;
+  saveButton.textContent = "Save Record";
+  if (result.error) {
+    setStatus("Could not save record: " + result.error.message, true);
+    return;
+  }
+  const saved = fromDb(result.data);
+  if (editingId) records = records.map(r => String(r.id) === String(editingId) ? saved : r);
+  else records.unshift(saved);
+  closeModal();
+  render();
+  setStatus("Record saved to your cloud archive.");
 };
-document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>{
-  section=b.dataset.section;
-  category=section==="books"?"Completed":"Movies";
-  categoryStatus="Completed";
+
+document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
+  section = b.dataset.section;
+  category = section === "books" ? "Completed" : "Movies";
+  categoryStatus = "Completed";
   render();
 });
-document.getElementById("search").oninput=render;
-document.getElementById("countryFilter").onchange=render;
-document.getElementById("languageFilter").onchange=render;
-document.getElementById("sort").onchange=render;
+document.getElementById("search").oninput = render;
+document.getElementById("countryFilter").onchange = render;
+document.getElementById("languageFilter").onchange = render;
+document.getElementById("sort").onchange = render;
 
-// Movies, Dramas and Series have their own status tabs.
-document.getElementById("subnav").addEventListener("click",e=>{
-  if(!isBook() && screenTabs.includes(category)){
-    categoryStatus="Completed";
+(async function init() {
+  const { data, error } = await supabaseClient.auth.getSession();
+  if (error) {
+    setAuthError(error.message);
+    return;
   }
-});
-render();
+  if (data.session) await showApp(data.session.user);
+  else await showLogin();
+
+})();
 </script>
 </body>
 </html>
